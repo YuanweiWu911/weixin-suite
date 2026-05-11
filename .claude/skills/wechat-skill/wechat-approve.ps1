@@ -5,10 +5,15 @@ param(
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
-$cliPath = Join-Path $projectRoot ".claude\hooks\wechat-approve-cli.ts"
+$newScript = Join-Path $projectRoot "plugins\weixin-suite\scripts\weixin-approve.ps1"
+
+if (-not (Test-Path $newScript)) {
+  throw "Missing new plugin approve entry: $newScript"
+}
 
 if ($Id) {
-  bun run --cwd $projectRoot $cliPath $Command $Id
+  & powershell -NoProfile -ExecutionPolicy Bypass -File $newScript $Command $Id -ProjectRoot $projectRoot
 } else {
-  bun run --cwd $projectRoot $cliPath $Command
+  & powershell -NoProfile -ExecutionPolicy Bypass -File $newScript $Command -ProjectRoot $projectRoot
 }
+exit $LASTEXITCODE

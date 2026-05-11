@@ -10,21 +10,15 @@ $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $PSDefaultParameterValues['*:Encoding'] = 'utf8'
 $env:BUN_UTF8 = "1"
 
-$pluginRoot = "C:\Users\len\.claude\plugins\cache\cc-weixin\weixin\0.2.0"
-
-if (-not (Test-Path $pluginRoot)) {
-  throw "Weixin plugin is not installed at the expected path."
+$projectRoot = Resolve-Path (Join-Path $PSScriptRoot "..\..\..")
+$newScript = Join-Path $projectRoot "plugins\weixin-suite\scripts\weixin-inbox.ps1"
+if (-not (Test-Path $newScript)) {
+  throw "Missing new plugin inbox entry: $newScript"
 }
 
 if ($InboxArgs.Count -eq 0) {
   $InboxArgs = @("list")
 }
 
-Push-Location $pluginRoot
-try {
-  & bun src/cli-inbox.ts @InboxArgs
-  exit $LASTEXITCODE
-}
-finally {
-  Pop-Location
-}
+& powershell -NoProfile -ExecutionPolicy Bypass -File $newScript @InboxArgs
+exit $LASTEXITCODE

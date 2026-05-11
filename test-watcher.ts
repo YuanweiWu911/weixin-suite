@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, normalize, resolve } from "node:path";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
@@ -74,7 +74,8 @@ const skillDir = join(projectRoot, ".claude", "skills", "wechat-skill");
 const hooksDir = join(projectRoot, ".claude", "hooks");
 const stateDir = join(homedir(), ".claude", "channels", "weixin");
 const settingsPath = join(projectRoot, ".claude", "settings.weixin-session.json");
-const pluginVersionsRoot = join(homedir(), ".claude", "plugins", "cache", "cc-weixin", "weixin");
+const pluginVersionsRoot = join(homedir(), ".claude", "plugins", "cache", "weixin-suite", "weixin-suite");
+const pluginSourceRoot = join(projectRoot, "plugins", "weixin-suite");
 
 function buildClassificationPrompt(text: string): string {
   return [
@@ -619,9 +620,9 @@ function runEnvTests(): TestResult[] {
   const checks: Array<[string, string]> = [
     ["settings.weixin-session.json", settingsPath],
     ["wechat-auto-reply.ts", join(hooksDir, "wechat-auto-reply.ts")],
-    ["collect-wechat.ps1", join(skillDir, "collect-wechat.ps1")],
-    ["weixin-inbox.ps1", join(skillDir, "weixin-inbox.ps1")],
-    ["wechat-approve.ps1", join(skillDir, "wechat-approve.ps1")],
+    ["plugin weixin-inbox.ps1", join(pluginSourceRoot, "scripts", "weixin-inbox.ps1")],
+    ["plugin weixin-watcher.ps1", join(pluginSourceRoot, "scripts", "weixin-watcher.ps1")],
+    ["plugin weixin-approve.ps1", join(pluginSourceRoot, "scripts", "weixin-approve.ps1")],
     ["account.json", join(stateDir, "account.json")],
     ["inbox.jsonl", join(stateDir, "inbox.jsonl")],
   ];
@@ -633,7 +634,7 @@ function runEnvTests(): TestResult[] {
   const pluginRoot = latestPluginRoot();
   push(
     results,
-    "cc-weixin plugin",
+    "weixin-suite plugin cache",
     pluginRoot ? "PASS" : "FAIL",
     pluginRoot || `未找到插件目录: ${pluginVersionsRoot}`,
   );
@@ -645,38 +646,74 @@ function runScriptTests(): TestResult[] {
   const results: TestResult[] = [];
   const wechatApprove = runCommand(
     "powershell",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(skillDir, "wechat-approve.ps1"), "count"],
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(pluginSourceRoot, "scripts", "weixin-approve.ps1"), "count", "-ProjectRoot", projectRoot],
     { timeout: 30000 },
   );
   push(
     results,
-    "wechat-approve.ps1 count",
-    wechatApprove.status === 0 ? "PASS" : "FAIL",
+    "plugin weixin-approve.ps1 count",
+    wechatApprove.status === 0 && /^\d+$/.test((wechatApprove.stdout || "").trim()) ? "PASS" : "FAIL",
     wechatApprove.stdout || wechatApprove.stderr || wechatApprove.error || "无输出",
   );
 
   const inboxList = runCommand(
     "powershell",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(skillDir, "weixin-inbox.ps1"), "list", "--limit", "1"],
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(pluginSourceRoot, "scripts", "weixin-inbox.ps1"), "list", "--limit", "1"],
     { timeout: 45000 },
   );
   push(
     results,
-    "weixin-inbox.ps1 list --limit 1",
-    inboxList.status === 0 ? "PASS" : "FAIL",
+    "plugin weixin-inbox.ps1 list --limit 1",
+    inboxList.status === 0 &&
+      /(No unread WeChat messages\.|No WeChat messages\.|^ID: )/m.test(inboxList.stdout || "")
+      ? "PASS"
+      : "FAIL",
     (inboxList.stdout || inboxList.stderr || inboxList.error || "无输出").slice(0, 300),
   );
 
-  const collect = runCommand(
+  const watcherStatus = runCommand(
     "powershell",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(skillDir, "collect-wechat.ps1"), "--limit", "1"],
-    { timeout: 60000 },
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(pluginSourceRoot, "scripts", "weixin-watcher.ps1"), "status", "-ProjectRoot", projectRoot],
+    { timeout: 30000 },
   );
   push(
     results,
-    "collect-wechat.ps1 --limit 1",
-    collect.status === 0 ? "PASS" : "FAIL",
-    (collect.stdout || collect.stderr || collect.error || "无输出").slice(0, 300),
+    "plugin weixin-watcher.ps1 status",
+    watcherStatus.status === 0 && /^(running pid=\d+|stopped)\s*$/m.test((watcherStatus.stdout || "").trim()) ? "PASS" : "FAIL",
+    (watcherStatus.stdout || watcherStatus.stderr || watcherStatus.error || "无输出").slice(0, 300),
+  );
+
+  const bunPath = resolveBunPath();
+  if (!bunPath) {
+    push(results, "resolved bun path", "FAIL", "无法定位 bun 可执行文件");
+    return results;
+  }
+
+  const tmpState = join(projectRoot, ".tmp", "weixin-suite-test-state");
+  rmSync(tmpState, { recursive: true, force: true });
+  mkdirSync(tmpState, { recursive: true });
+  writeFileSync(
+    join(tmpState, "inbox.jsonl"),
+    JSON.stringify({
+      id: "test:1",
+      messageId: "1",
+      fromUserId: "test",
+      receivedAt: new Date().toISOString(),
+      text: "hello",
+    }) + "\n",
+    "utf-8",
+  );
+
+  const watcherRunOnce = runCommand(
+    bunPath,
+    ["run", join(projectRoot, "plugins", "weixin-suite", "src", "cli-watcher.ts"), "run-once"],
+    { timeout: 60000, env: { WEIXIN_STATE_DIR: tmpState } },
+  );
+  push(
+    results,
+    "weixin-watcher run-once handles first unread inbox entry",
+    watcherRunOnce.status === 0 && watcherRunOnce.stdout.includes("\"handledIds\":[\"test:1\"]") ? "PASS" : "FAIL",
+    `status=${watcherRunOnce.status} stdout=${watcherRunOnce.stdout || "无输出"} stderr=${watcherRunOnce.stderr || "无输出"} error=${watcherRunOnce.error || "无"}`,
   );
 
   return results;

@@ -1,0 +1,25 @@
+{
+  "name": "weixin-suite",
+  "version": "0.2.1",
+  "description": "Weixin (微信) bridge for Codex — connect Weixin to Codex via official iLink Bot API (suite)",
+  "author": {
+    "name": "YuanweiWu911",
+    "url": "https://github.com/YuanweiWu911"
+  },
+  "homepage": "https://github.com/YuanweiWu911/weixin-suite",
+  "repository": "https://github.com/YuanweiWu911/weixin-suite.git",
+  "license": "MIT",
+  "keywords": ["weixin", "wechat", "messaging", "codex", "bridge", "ilink-bot", "claude code"], 
+  "skills": "./skills/",
+  "mcpServers": "./.codex-mcp.json",
+  "interface": {
+    "displayName": "Weixin Suite",
+    "shortDescription": "Bridge Weixin messages to Codex via iLink Bot API",
+    "longDescription": "Connect Weixin to Codex via the official iLink Bot API. Receive Weixin messages as Codex turns and reply automatically. Supports text, images, files, and voice messages.",
+    "developerName": "YuanweiWu911",
+    "category": "Messaging",
+    "capabilities": ["Interactive"],
+    "websiteURL": "https://github.com/YuanweiWu911/weixin-suite",
+    "defaultPrompt": ["Help me respond to Weixin messages"]
+  }
+}
